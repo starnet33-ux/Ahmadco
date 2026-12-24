@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authorized admin/staff user profile with RBAC role and granular permission overrides.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullNameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fullNameEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "roleId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customPermissions": { "type": "array", "description": "Max 100 permission keys granted above the role baseline." },
+        "deniedPermissions": { "type": "array", "description": "Max 100 permission keys explicitly denied (takes precedence)." },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullNameAr", "fullNameEn", "email", "roleId", "status", "createdAt", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "RBAC role definition containing bilingual names, descriptions, and permission keys.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "descriptionAr": { "type": "string", "maxLength": 400 },
+        "descriptionEn": { "type": "string", "maxLength": 400 },
+        "permissions": { "type": "array", "description": "Max 200 permission keys." },
+        "isSystemRole": { "type": "boolean" },
+        "isProtected": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "nameEn", "permissions", "isSystemRole", "isProtected", "createdAt", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Pending user invitation created by Super Admin without disrupting admin session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "fullNameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fullNameEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "roleId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customPermissions": { "type": "array" },
+        "deniedPermissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked", "expired"] },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "fullNameAr", "fullNameEn", "roleId", "status", "invitedBy", "createdAt", "expiresAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail for administrative and RBAC mutations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 140 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "resource": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 600 },
+        "previousData": { "type": "string", "maxLength": 2000 },
+        "newData": { "type": "string", "maxLength": 2000 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "action", "resource", "description", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authorized staff and Super Admin profiles keyed by Firebase Auth UID."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "System and custom RBAC roles with permission key arrays."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Pre-authorized staff invitations created by Super Admin."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit trail of administrative events."
+    }
+  }
+}

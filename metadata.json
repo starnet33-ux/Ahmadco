@@ -1,0 +1,8 @@
+{
+  "name": "أحمدو للطاقة المتجددة | Ahmedou Renewable Energy",
+  "description": "طاقة مستدامة لمستقبل أفضل — منصة متكاملة لبيع وتوريد وتركيب أنظمة الطاقة الشمسية وحلول الطاقة المتجددة للأفراد والشركات والمزارع.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

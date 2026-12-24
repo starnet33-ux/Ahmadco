@@ -1,0 +1,338 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Primitive Helpers ───────────────────────────────────────────────────
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Strictly verified Super Admin identity (a77108520@gmail.com)
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'a77108520@gmail.com';
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function inviteDocPath(inviteId) {
+      return /databases/$(database)/documents/invitations/$(inviteId);
+    }
+
+    function isActiveUser() {
+      return isVerified()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.status == 'active';
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isBoundedRequiredString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // ─── Validation Blueprints ───────────────────────────────────────────────
+    function isValidUserPayload(data) {
+      return data.keys().hasAll([
+          'uid', 'fullNameAr', 'fullNameEn', 'email', 'roleId',
+          'customPermissions', 'deniedPermissions', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullNameAr', 'fullNameEn', 'email', 'phone', 'jobTitle',
+          'avatarUrl', 'roleId', 'customPermissions', 'deniedPermissions',
+          'status', 'inviteId', 'createdBy', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ])
+        && isValidId(data.uid)
+        && isBoundedRequiredString(data.fullNameAr, 1, 120)
+        && isBoundedRequiredString(data.fullNameEn, 1, 120)
+        && isBoundedRequiredString(data.email, 5, 180)
+        && (!('phone' in data) || isBoundedString(data.phone, 40))
+        && (!('jobTitle' in data) || isBoundedString(data.jobTitle, 100))
+        && (!('avatarUrl' in data) || isBoundedString(data.avatarUrl, 500))
+        && isValidId(data.roleId)
+        && isValidStringList(data.customPermissions, 120)
+        && isValidStringList(data.deniedPermissions, 120)
+        && data.status in ['active', 'disabled']
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && (!('createdBy' in data) || isBoundedString(data.createdBy, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidRolePayload(data) {
+      return data.keys().hasAll([
+          'id', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+          'permissions', 'isSystemRole', 'isProtected', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+          'permissions', 'isSystemRole', 'isProtected', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isBoundedRequiredString(data.nameAr, 1, 80)
+        && isBoundedRequiredString(data.nameEn, 1, 80)
+        && isBoundedString(data.descriptionAr, 400)
+        && isBoundedString(data.descriptionEn, 400)
+        && isValidStringList(data.permissions, 200)
+        && data.isSystemRole is bool
+        && data.isProtected is bool
+        && (!('createdBy' in data) || isBoundedString(data.createdBy, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitationPayload(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'fullNameAr', 'fullNameEn', 'roleId',
+          'customPermissions', 'deniedPermissions', 'status',
+          'invitedBy', 'createdAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'fullNameAr', 'fullNameEn', 'phone', 'jobTitle',
+          'avatarUrl', 'roleId', 'customPermissions', 'deniedPermissions',
+          'status', 'invitedBy', 'createdAt', 'expiresAt'
+        ])
+        && isValidId(data.id)
+        && isBoundedRequiredString(data.email, 5, 180)
+        && isBoundedRequiredString(data.fullNameAr, 1, 120)
+        && isBoundedRequiredString(data.fullNameEn, 1, 120)
+        && (!('phone' in data) || isBoundedString(data.phone, 40))
+        && (!('jobTitle' in data) || isBoundedString(data.jobTitle, 100))
+        && (!('avatarUrl' in data) || isBoundedString(data.avatarUrl, 500))
+        && isValidId(data.roleId)
+        && data.roleId != 'super_admin'
+        && isValidStringList(data.customPermissions, 120)
+        && isValidStringList(data.deniedPermissions, 120)
+        && data.status in ['pending', 'accepted', 'revoked', 'expired']
+        && isBoundedRequiredString(data.invitedBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidAuditLogPayload(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'action', 'resource', 'description', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userName', 'action', 'resource', 'resourceId',
+          'description', 'previousData', 'newData', 'timestamp'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isBoundedRequiredString(data.userName, 1, 140)
+        && isBoundedRequiredString(data.action, 1, 60)
+        && isBoundedRequiredString(data.resource, 1, 80)
+        && (!('resourceId' in data) || isBoundedString(data.resourceId, 128))
+        && isBoundedRequiredString(data.description, 1, 600)
+        && (!('previousData' in data) || isBoundedString(data.previousData, 2000))
+        && (!('newData' in data) || isBoundedString(data.newData, 2000))
+        && data.timestamp is timestamp;
+    }
+
+    // Verified invited user claim check (atomic with invitation status -> accepted)
+    function matchesPendingInvitation(data) {
+      return ('inviteId' in data)
+        && exists(inviteDocPath(data.inviteId))
+        && get(inviteDocPath(data.inviteId)).data.email == request.auth.token.email
+        && get(inviteDocPath(data.inviteId)).data.status == 'pending'
+        && get(inviteDocPath(data.inviteId)).data.expiresAt > request.time
+        && data.email == request.auth.token.email
+        && data.roleId == get(inviteDocPath(data.inviteId)).data.roleId
+        && data.roleId != 'super_admin'
+        && data.customPermissions == get(inviteDocPath(data.inviteId)).data.customPermissions
+        && data.deniedPermissions == get(inviteDocPath(data.inviteId)).data.deniedPermissions
+        && data.status == 'active'
+        && getAfter(inviteDocPath(data.inviteId)).data.status == 'accepted';
+    }
+
+    // Health check endpoint (single doc only for testConnection())
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ─── Users Collection (Strict PII Isolation & Zero Self-Elevation) ───────
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isSuperAdmin() || isOwner(uid));
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(uid)
+        && isValidUserPayload(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin bootstrap of own profile
+          (isSuperAdmin()
+            && incoming().email == 'a77108520@gmail.com'
+            && incoming().roleId == 'super_admin'
+            && incoming().status == 'active')
+          // Super Admin directly creating another staff profile
+          || (isSuperAdmin() && incoming().roleId != 'super_admin')
+          // Invited user claiming their own profile atomically
+          || (isOwner(uid) && matchesPendingInvitation(incoming()))
+        );
+
+      allow update: if isValidId(uid)
+        && isValidUserPayload(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin editing another user
+          (isSuperAdmin()
+            && existing().email != 'a77108520@gmail.com'
+            && existing().roleId != 'super_admin'
+            && incoming().roleId != 'super_admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullNameAr', 'fullNameEn', 'phone', 'jobTitle', 'avatarUrl',
+              'roleId', 'customPermissions', 'deniedPermissions', 'status',
+              'updatedAt', 'lastLoginAt'
+            ]))
+          // Super Admin updating own non-privilege profile fields (never downgrade/disable)
+          || (isSuperAdmin()
+            && existing().email == 'a77108520@gmail.com'
+            && incoming().roleId == 'super_admin'
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullNameAr', 'fullNameEn', 'phone', 'jobTitle', 'avatarUrl',
+              'updatedAt', 'lastLoginAt'
+            ]))
+          // Regular verified owner updating strictly non-RBAC fields / lastLoginAt
+          || (isOwner(uid)
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'avatarUrl', 'lastLoginAt', 'updatedAt'
+            ]))
+        );
+
+      // Protect Super Admin from deletion forever
+      allow delete: if isValidId(uid)
+        && isSuperAdmin()
+        && existing().email != 'a77108520@gmail.com'
+        && existing().roleId != 'super_admin';
+    }
+
+    // ─── Roles Collection (Protected System Role super_admin) ────────────────
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin() || isActiveUser();
+
+      allow create: if isValidId(roleId)
+        && isSuperAdmin()
+        && isValidRolePayload(incoming())
+        && incoming().id == roleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(roleId)
+        && isSuperAdmin()
+        && existing().isProtected == false
+        && roleId != 'super_admin'
+        && isValidRolePayload(incoming())
+        && incoming().id == existing().id
+        && incoming().isProtected == false
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn', 'permissions', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(roleId)
+        && isSuperAdmin()
+        && existing().isProtected == false
+        && existing().isSystemRole == false
+        && roleId != 'super_admin';
+    }
+
+    // ─── Invitations Collection (Zero Public Signup) ─────────────────────────
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId)
+        && (isSuperAdmin() || (isVerified() && resource.data.email == request.auth.token.email));
+      allow list: if isSuperAdmin()
+        || (isVerified() && resource.data.email == request.auth.token.email);
+
+      allow create: if isValidId(inviteId)
+        && isSuperAdmin()
+        && isValidInvitationPayload(incoming())
+        && incoming().id == inviteId
+        && incoming().status == 'pending'
+        && incoming().invitedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(inviteId)
+        && isValidInvitationPayload(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().invitedBy == existing().invitedBy
+        && (
+          (isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullNameAr', 'fullNameEn', 'phone', 'jobTitle', 'roleId',
+              'customPermissions', 'deniedPermissions', 'status', 'expiresAt'
+            ]))
+          || (isVerified()
+            && existing().email == request.auth.token.email
+            && existing().status == 'pending'
+            && incoming().status == 'accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+        );
+
+      allow delete: if isValidId(inviteId) && isSuperAdmin();
+    }
+
+    // ─── Audit Logs (Strictly Append-Only) ───────────────────────────────────
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(logId)
+        && isVerified()
+        && (isSuperAdmin() || isActiveUser())
+        && isValidAuditLogPayload(incoming())
+        && incoming().id == logId
+        && incoming().userId == request.auth.uid
+        && incoming().timestamp == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}
